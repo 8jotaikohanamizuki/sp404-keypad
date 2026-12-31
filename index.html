@@ -1,1 +1,124 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>キー → MIDI</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px; }
+  .card { max-width: 520px; margin: 0 auto; display: grid; gap: 12px; }
+  select, input, button { font-size: 16px; padding: 10px; border-radius: 8px; border: 1px solid #444; background: #222; color: #fff; }
+  button.primary { background: #0a84ff; border-color: #0a84ff; font-weight: 700; }
+  .pads { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+  .pad { padding: 18px 0; text-align: center; background: #2c2c2e; border-radius: 8px; user-select: none; touch-action: none; }
+  .pad.on { background: #30d158; color: #000; }
+  pre { background: #000; padding: 10px; border-radius: 8px; min-height: 80px; white-space: pre-wrap; color: #9ef; font-size: 12px; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h2>キー → MIDI</h2>
+  <button id="connect" class="primary">MIDI接続</button>
+  <label>出力先
+    <select id="out"></select>
+  </label>
+  <label>チャンネル（1〜16）
+    <input id="ch" type="number" min="1" max="16" value="4">
+  </label>
+  <div id="pads" class="pads"></div>
+  <pre id="log">「MIDI接続」を押してください。</pre>
+</div>
 
+<script>
+  // キーとノート番号の対応（上から順に ノート36〜51）
+  const KEYS = ['1','2','3','4','5','6','7','8','9','0','q','w','e','r','t','y'];
+  const BASE_NOTE = 36;
+
+  let access = null;
+  let output = null;
+  const held = new Set();
+
+  const out = document.getElementById('out');
+  const chInput = document.getElementById('ch');
+  const logEl = document.getElementById('log');
+  const padsEl = document.getElementById('pads');
+
+  const log = (msg) => {
+    logEl.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + logEl.textContent.slice(0, 800);
+  };
+
+  const channel = () => Math.min(16, Math.max(1, Number(chInput.value) || 1)) - 1;
+
+  KEYS.forEach((k, i) => {
+    const d = document.createElement('div');
+    d.className = 'pad';
+    d.dataset.idx = i;
+    d.textContent = `${k.toUpperCase()}\nNote ${BASE_NOTE + i}`;
+    d.addEventListener('pointerdown', (e) => { e.preventDefault(); noteOn(i); });
+    d.addEventListener('pointerup', () => noteOff(i));
+    d.addEventListener('pointercancel', () => noteOff(i));
+    padsEl.appendChild(d);
+  });
+
+  const padEl = (i) => padsEl.querySelector(`[data-idx="${i}"]`);
+
+  function send(bytes) {
+    if (!output) { log('MIDI出力が選ばれていません。'); return; }
+    output.send(bytes);
+  }
+
+  function noteOn(i) {
+    if (held.has(i)) return;
+    held.add(i);
+    padEl(i).classList.add('on');
+    send([0x90 | channel(), BASE_NOTE + i, 100]);
+    log(`ON  note=${BASE_NOTE + i} ch=${channel() + 1}`);
+  }
+
+  function noteOff(i) {
+    if (!held.has(i)) return;
+    held.delete(i);
+    padEl(i).classList.remove('on');
+    send([0x80 | channel(), BASE_NOTE + i, 0]);
+    log(`OFF note=${BASE_NOTE + i}`);
+  }
+
+  function allOff() {
+    [...held].forEach(noteOff);
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.repeat) return;
+    if (['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
+    const idx = KEYS.indexOf(e.key.toLowerCase());
+    if (idx >= 0) { e.preventDefault(); noteOn(idx); }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    const idx = KEYS.indexOf(e.key.toLowerCase());
+    if (idx >= 0) noteOff(idx);
+  });
+
+  window.addEventListener('blur', allOff);
+
+  document.getElementById('connect').addEventListener('click', async () => {
+    if (!navigator.requestMIDIAccess) {
+      log('このブラウザはWeb MIDIに対応していません。');
+      return;
+    }
+    try {
+      access = await navigator.requestMIDIAccess({ sysex: false });
+      access.onstatechange = refreshOutputs;
+      refreshOutputs();
+      log('MIDIに接続しました。出力先を選んでください。');
+    } catch (err) {
+      log(`MIDIエラー: ${err.message}`);
+    }
+  });
+
+  function refreshOutputs() {
+    const prev = out.value;
+    out.innerHTML = '';
+    const outputs = access ? [...access.outputs.values()] : [];
+    if (outputs.length === 0) {
+      out.innerHTML = '<option value="">（出力先が見つかりません）

@@ -25,7 +25,7 @@
   <label>出力先
     <select id="out"></select>
   </label>
-  <label>チャンネル（1〜16）
+  <label>チャンネル（1=A 2=B 3=C 4=D バンク）
     <input id="ch" type="number" min="1" max="16" value="4">
   </label>
   <div id="pads" class="pads"></div>
@@ -33,9 +33,9 @@
 </div>
 
 <script>
-  // キーとノート番号の対応（左上から順に ノート36〜51）
+  // 左上から順にパッド1〜16。SP-404MKII（Mode A）は下の段がノート36から
   const KEYS = ['1','2','3','4','5','6','7','8','9','0','q','w','e','r','t','y'];
-  const BASE_NOTE = 36;
+  const NOTES = [48,49,50,51, 44,45,46,47, 40,41,42,43, 36,37,38,39];
 
   let access = null;
   let output = null;
@@ -58,7 +58,7 @@
   KEYS.forEach((k, i) => {
     const d = document.createElement('div');
     d.className = 'pad';
-    d.textContent = `${k.toUpperCase()}\n${BASE_NOTE + i}`;
+    d.textContent = `パッド${i + 1}\nキー ${k.toUpperCase()}`;
     d.addEventListener('pointerdown', (e) => { e.preventDefault(); noteOn(i); });
     d.addEventListener('pointerup', () => noteOff(i));
     d.addEventListener('pointercancel', () => noteOff(i));
@@ -73,8 +73,8 @@
     held.set(i, ch);
     pads[i].classList.add('on');
     if (!output) { log(`キー ${KEYS[i].toUpperCase()} は届いています。MIDI出力は未接続です。`); return; }
-    output.send([0x90 | ch, BASE_NOTE + i, 100]);
-    log(`送信 note=${BASE_NOTE + i} ch=${ch + 1}`);
+    output.send([0x90 | ch, NOTES[i], 100]);
+    log(`送信 バンク${'ABCDEFGHIJ'[ch] || '?'} パッド${i + 1}（note=${NOTES[i]} ch=${ch + 1}）`);
   }
 
   function noteOff(i) {
@@ -82,7 +82,7 @@
     const ch = held.get(i);
     held.delete(i);
     pads[i].classList.remove('on');
-    if (output) output.send([0x80 | ch, BASE_NOTE + i, 0]);
+    if (output) output.send([0x80 | ch, NOTES[i], 0]);
   }
 
   function allOff() {

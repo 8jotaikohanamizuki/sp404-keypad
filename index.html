@@ -14,11 +14,13 @@
   .pad { padding: 18px 0; text-align: center; white-space: pre-line; background: #2c2c2e; border-radius: 8px; user-select: none; touch-action: none; }
   .pad.on { background: #30d158; color: #000; }
   pre { background: #000; padding: 10px; border-radius: 8px; min-height: 90px; white-space: pre-wrap; color: #9ef; font-size: 16px; }
+  #status { font-size: 24px; font-weight: 700; padding: 14px; border-radius: 8px; background: #ffd60a; color: #000; }
 </style>
 </head>
 <body>
 <div class="card">
   <h2>キー → MIDI</h2>
+  <div id="status">① 下の「MIDI接続」を押す</div>
   <button id="connect" class="primary">MIDI接続</button>
   <label>出力先
     <select id="out"></select>
@@ -44,6 +46,8 @@
   const logEl = document.getElementById('log');
   const padsEl = document.getElementById('pads');
   const pads = [];
+  const statusEl = document.getElementById('status');
+  const show = (msg) => { statusEl.textContent = msg; log(msg); };
 
   const log = (msg) => {
     logEl.textContent = `[${new Date().toLocaleTimeString()}] ${msg}\n` + logEl.textContent.slice(0, 800);
@@ -103,17 +107,19 @@
   document.getElementById('connect').addEventListener('click', async (e) => {
     e.target.blur();
     if (!navigator.requestMIDIAccess) {
-      log('このブラウザはWeb MIDIに対応していません。');
+      show('このブラウザはMIDI非対応です。Chromeで開いてください');
       return;
     }
-    log('接続中です。許可を聞かれたら「許可」を押してください。');
+    show('接続中…「許可」が出たら押す');
+    const timer = setTimeout(() => show('返事がありません。アドレス欄の左のマーク→権限→MIDIを「許可」'), 10000);
     try {
       access = await navigator.requestMIDIAccess({ sysex: false });
+      clearTimeout(timer);
       access.onstatechange = refreshOutputs;
       refreshOutputs();
-      log(output ? `接続しました：${output.name}` : '出力先が見つかりません。WIDI Jackの接続を確認してください。');
     } catch (err) {
-      log(`MIDIエラー: ${err.message}`);
+      clearTimeout(timer);
+      show(`MIDI失敗：${err.name} ${err.message}`);
     }
   });
 
@@ -124,12 +130,14 @@
     if (outputs.length === 0) {
       out.add(new Option('（出力先が見つかりません）', ''));
       output = null;
+      show('MIDI機器が0台。MIDI BLE ConnectでWIDI Jackをつなぐ');
       return;
     }
     outputs.forEach((o) => out.add(new Option(o.name, o.id)));
     const keep = outputs.find((o) => o.id === prev) || outputs.find((o) => /widi/i.test(o.name)) || outputs[0];
     out.value = keep.id;
     output = keep;
+    show(`接続OK：${keep.name}`);
   }
 
   out.addEventListener('change', () => {
